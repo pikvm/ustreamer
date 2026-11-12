@@ -177,10 +177,10 @@ static void *_video_sink_thread(void *arg) {
 				if (ri >= 0) {
 					us_frame_s *dest = _g_video_ring->items[ri];
 					us_frame_copy(tmp, dest);
-					us_ring_producer_release(_g_video_ring, ri);
 					if (tmp->key) {
 						atomic_store(&_g_key_required, false);
 					}
+					us_ring_producer_release(_g_video_ring, ri);
 				} else {
 					US_ONCE({ US_LOG_ERROR("Video ring is full"); });
 				}
@@ -726,7 +726,16 @@ static void _set_transmit(janus_plugin_session *session, const char *msg, bool t
 	bool has_watchers = false;
 	US_LIST_ITERATE(_g_clients, client, {
 		if (client->session == session) {
-			atomic_store(&client->transmit, transmit);
+			const bool was_transmitting = atomic_exchange(&client->transmit, transmit);
+			if (transmit && !was_transmitting) {
+				// The sink thread starts reading as soon as the session is created,
+				// so the IDR that the encoder emits on start is consumed and dropped
+				// while this client is still negotiating ICE/DTLS. With gop=0 the
+				// client would then receive only P-frames and show a black screen
+				// until something (browser PLI or UI fallback) asks for a keyframe.
+				// Request one right when the media path is actually up.
+				atomic_store(&_g_key_required, true);
+			}
 			// US_LOG_INFO("%s session %p", msg, session);
 			found = true;
 		}
