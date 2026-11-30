@@ -83,6 +83,7 @@ typedef struct {
 	char				*media_entity_name;
 
 	bool				format_swap_rgb;
+	bool				format_limited_range;
 	uint				jpeg_quality;
 	v4l2_std_id			standard;
 	enum v4l2_memory	io_method;
