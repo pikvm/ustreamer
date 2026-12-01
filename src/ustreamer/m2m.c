@@ -48,6 +48,7 @@ static us_m2m_encoder_s *_m2m_encoder_init(
 	uint gop,
 	uint quality,
 	bool allow_dma,
+	bool limited_range,
 	bool boost);
 
 static void _m2m_encoder_ensure(us_m2m_encoder_s *enc, const us_frame_s *frame);
@@ -68,6 +69,8 @@ static int _m2m_encoder_compress_raw(
 	us_frame_s *dest,
 	bool force_key);
 
+static void _m2m_copy_limited_range(const us_frame_s *src, u8 *dest);
+
 
 #define _LOG_ERROR(x_msg, ...)		US_LOG_ERROR("%s: " x_msg, enc->name, ##__VA_ARGS__)
 #define _LOG_PERROR(x_msg, ...)		US_LOG_PERROR("%s: " x_msg, enc->name, ##__VA_ARGS__)
@@ -78,10 +81,10 @@ static int _m2m_encoder_compress_raw(
 
 us_m2m_encoder_s *us_m2m_h264_encoder_init(const char *name, const char *path, uint bitrate, uint gop, bool boost) {
 	bitrate *= 1000; // From Kbps
-	return _m2m_encoder_init(name, path, V4L2_PIX_FMT_H264, bitrate, gop, 0, true, boost);
+	return _m2m_encoder_init(name, path, V4L2_PIX_FMT_H264, bitrate, gop, 0, true, false, boost);
 }
 
-us_m2m_encoder_s *us_m2m_mjpeg_encoder_init(const char *name, const char *path, uint quality) {
+us_m2m_encoder_s *us_m2m_mjpeg_encoder_init(const char *name, const char *path, uint quality, bool limited_range) {
 	const double b_min = 25;
 	const double b_max = 20000;
 	const double step = 25;
@@ -89,12 +92,12 @@ us_m2m_encoder_s *us_m2m_mjpeg_encoder_init(const char *name, const char *path, 
 	bitrate = step * round(bitrate / step);
 	bitrate *= 1000; // From Kbps
 	US_A(bitrate > 0);
-	return _m2m_encoder_init(name, path, V4L2_PIX_FMT_MJPEG, bitrate, 0, 0, true, false);
+	return _m2m_encoder_init(name, path, V4L2_PIX_FMT_MJPEG, bitrate, 0, 0, true, limited_range, false);
 }
 
-us_m2m_encoder_s *us_m2m_jpeg_encoder_init(const char *name, const char *path, uint quality) {
+us_m2m_encoder_s *us_m2m_jpeg_encoder_init(const char *name, const char *path, uint quality, bool limited_range) {
 	// FIXME: DMA не работает
-	return _m2m_encoder_init(name, path, V4L2_PIX_FMT_JPEG, 0, 0, quality, false, false);
+	return _m2m_encoder_init(name, path, V4L2_PIX_FMT_JPEG, 0, 0, quality, false, limited_range, false);
 }
 
 void us_m2m_encoder_destroy(us_m2m_encoder_s *enc) {
@@ -158,6 +161,7 @@ static us_m2m_encoder_s *_m2m_encoder_init(
 	uint gop,
 	uint quality,
 	bool allow_dma,
+	bool limited_range,
 	bool boost
 ) {
 	US_LOG_INFO("%s: Initializing encoder ...", name);
@@ -180,6 +184,7 @@ static us_m2m_encoder_s *_m2m_encoder_init(
 	enc->gop = gop;
 	enc->quality = quality;
 	enc->allow_dma = allow_dma;
+	enc->limited_range = limited_range;
 	enc->boost = boost;
 	enc->run = run;
 	return enc;
@@ -195,7 +200,8 @@ static us_m2m_encoder_s *_m2m_encoder_init(
 static void _m2m_encoder_ensure(us_m2m_encoder_s *enc, const us_frame_s *frame) {
 	us_m2m_encoder_runtime_s *const run = enc->run;
 
-	const bool dma = (enc->allow_dma && frame->dma_fd >= 0);
+	// The range is expanded while copying the frame, so DMA can't be used
+	const bool dma = (enc->allow_dma && !enc->limited_range && frame->dma_fd >= 0);
 	if (
 		run->p_width == frame->width
 		&& run->p_height == frame->height
@@ -536,7 +542,11 @@ static int _m2m_encoder_compress_raw(
 	in_plane.bytesused = src->used;
 	in_plane.length = src->used;
 	if (!run->p_dma) {
-		memcpy(run->in_bufs[in_buf.index].data, src->data, src->used);
+		if (enc->limited_range) {
+			_m2m_copy_limited_range(src, run->in_bufs[in_buf.index].data);
+		} else {
+			memcpy(run->in_bufs[in_buf.index].data, src->data, src->used);
+		}
 	}
 
 	const char *in_name = (run->p_dma ? "INPUT-DMA" : "INPUT");
@@ -609,3 +619,36 @@ error: // Mostly for _E_XIOCTL
 }
 
 #undef _E_XIOCTL
+
+static void _m2m_copy_limited_range(const us_frame_s *src, u8 *dest) {
+	const u8 *const data = src->data;
+	const uz size = src->used;
+	switch (src->format) {
+		case V4L2_PIX_FMT_YUYV:
+		case V4L2_PIX_FMT_YVYU:
+			for (uz i = 0; i < size / 2; ++i) {
+				dest[i * 2] = us_yuv_full_range_y(data[i * 2]);
+				dest[i * 2 + 1] = us_yuv_full_range_c(data[i * 2 + 1]);
+			}
+			break;
+		case V4L2_PIX_FMT_UYVY:
+			for (uz i = 0; i < size / 2; ++i) {
+				dest[i * 2] = us_yuv_full_range_c(data[i * 2]);
+				dest[i * 2 + 1] = us_yuv_full_range_y(data[i * 2 + 1]);
+			}
+			break;
+		case V4L2_PIX_FMT_YUV420:
+		case V4L2_PIX_FMT_YVU420: {
+			const uz luma_size = (uz)(src->width + us_frame_get_padding(src)) * src->height;
+			for (uz i = 0; i < luma_size; ++i) {
+				dest[i] = us_yuv_full_range_y(data[i]);
+			}
+			for (uz i = luma_size; i < size; ++i) {
+				dest[i] = us_yuv_full_range_c(data[i]);
+			}
+			break;
+		}
+		default:
+			memcpy(dest, data, size);
+	}
+}
