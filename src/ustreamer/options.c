@@ -93,6 +93,7 @@ enum _US_OPT_VALUES {
 	_O_DEVICE_TIMEOUT,
 	_O_DEVICE_ERROR_DELAY,
 	_O_FORMAT_SWAP_RGB,
+	_O_FORMAT_LIMITED_RANGE,
 	_O_M2M_DEVICE,
 	_O_MEDIA_DEVICE,
 	_O_MEDIA_ENTITY_NAME,
@@ -176,6 +177,7 @@ static const struct option _LONG_OPTS[] = {
 	{"resolution",				required_argument,	NULL,	_O_RESOLUTION},
 	{"format",					required_argument,	NULL,	_O_FORMAT},
 	{"format-swap-rgb",			no_argument,		NULL,	_O_FORMAT_SWAP_RGB},
+	{"format-limited-range",	no_argument,		NULL,	_O_FORMAT_LIMITED_RANGE},
 	{"tv-standard",				required_argument,	NULL,	_O_TV_STANDARD},
 	{"io-method",				required_argument,	NULL,	_O_IO_METHOD},
 	{"desired-fps",				required_argument,	NULL,	_O_DESIRED_FPS},
@@ -440,6 +442,7 @@ int us_options_parse(
 			case _O_FORMAT:				OPT_PARSE_ENUM("pixel format", cap->format, us_capture_parse_format, US_FORMATS_STR);
 #			pragma GCC diagnostic pop
 			case _O_FORMAT_SWAP_RGB:	OPT_SET(cap->format_swap_rgb, true);
+			case _O_FORMAT_LIMITED_RANGE:	OPT_SET(cap->format_limited_range, true);
 			case _O_TV_STANDARD:		OPT_PARSE_ENUM("TV standard", cap->standard, us_capture_parse_standard, US_STANDARDS_STR);
 			case _O_IO_METHOD:			OPT_PARSE_ENUM("IO method", cap->io_method, us_capture_parse_io_method, US_IO_METHODS_STR);
 			case _O_DESIRED_FPS:		OPT_NUMBER("--desired-fps", stream->desired_fps, 0, US_VIDEO_MAX_FPS, 0);
@@ -716,6 +719,9 @@ static void _help(
 	SAY("    -m|--format <fmt>  ─────────────────── Image format.");
 	SAY("                                           Available: %s; default: YUYV.\n", US_FORMATS_STR);
 	SAY("       --format-swap-rgb  ──────────────── Enable R-G-B order swapping: RGB to BGR and vice versa.");
+	SAY("                                           Default: disabled.\n");
+	SAY("       --format-limited-range  ─────────── Expand limited YUV range (Y 16-235, C 16-240)");
+	SAY("                                           to full (0-255) for JPEG encoding.");
 	SAY("                                           Default: disabled.\n");
 	SAY("    -a|--tv-standard <std>  ────────────── Force TV standard.");
 	SAY("                                           Available: %s; default: disabled.\n", US_STANDARDS_STR);
