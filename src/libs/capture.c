@@ -52,6 +52,10 @@
 #include "media.h"
 #include "chip.h"
 
+#ifndef V4L2_CAP_IO_MC
+#	define V4L2_CAP_IO_MC 0x20000000
+#endif
+
 
 static const struct {
 	const char *name;
@@ -106,6 +110,7 @@ static int _capture_open_io_method_userptr(us_capture_s *cap);
 static int _capture_open_queue_buffers(us_capture_s *cap);
 static int _capture_open_export_to_dma(us_capture_s *cap);
 static int _capture_apply_resolution(us_capture_s *cap, uint width, uint height, float hz);
+static void _capture_open_mc_hint(const us_capture_s *cap);
 
 static const char *_format_to_string_nullable(uint format);
 static const char *_format_to_string_supported(uint format);
@@ -268,6 +273,7 @@ int us_capture_open(us_capture_s *cap) {
 	enum v4l2_buf_type type = run->capture_type;
 	if (us_xioctl(run->fd, VIDIOC_STREAMON, &type) < 0) {
 		_LOG_PERROR("Can't start capturing");
+		_capture_open_mc_hint(cap);
 		goto error;
 	}
 	run->streamon = true;
@@ -1056,6 +1062,7 @@ static int _capture_open_format(us_capture_s *cap, bool first) {
 			char fourcc_str[8];
 			_LOG_ERROR("Unsupported format=%s (fourcc)",
 				us_fourcc_to_string(FMT(pixelformat), fourcc_str, 8));
+			_LOG_ERROR("For a raw camera sensor try running uStreamer via libcamerify");
 			return -1;
 		}
 	}
@@ -1323,6 +1330,19 @@ error:
 		US_CLOSE_FD(run->bufs[i].dma_fd);
 	}
 	return -1;
+}
+
+static void _capture_open_mc_hint(const us_capture_s *cap) {
+	//   - https://github.com/pikvm/ustreamer/issues/139
+	struct v4l2_capability cpb = {0};
+	if (
+		!(cap->dv_timings && us_str_is_ok(cap->media_path))
+		&& us_xioctl(cap->run->fd, VIDIOC_QUERYCAP, &cpb) == 0
+		&& (cpb.device_caps & V4L2_CAP_IO_MC)
+	) {
+		_LOG_ERROR("The device uses Media Controller API: try libcamerify for a camera sensor"
+			" or --dv-timings with --media-device for an HDMI bridge");
+	}
 }
 
 static int _capture_apply_resolution(us_capture_s *cap, uint width, uint height, float hz) {
