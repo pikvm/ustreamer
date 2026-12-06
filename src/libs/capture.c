@@ -52,10 +52,6 @@
 #include "media.h"
 #include "chip.h"
 
-#ifndef V4L2_CAP_IO_MC
-#	define V4L2_CAP_IO_MC 0x20000000
-#endif
-
 
 static const struct {
 	const char *name;
