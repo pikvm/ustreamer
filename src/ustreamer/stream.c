@@ -699,7 +699,8 @@ static int _stream_init_loop(us_stream_s *stream) {
 				_stream_update_captured_fpsi(stream, run->blank->raw, false);
 				_stream_expose_jpeg(stream, run->blank->jpeg);
 				_stream_expose_raw(stream, run->blank->raw);
-				_stream_encode_expose_h264(stream, run->blank->raw, true);
+				const bool h264_jpeg = (run->h264_enc != NULL && us_m2m_encoder_accepts_jpeg(run->h264_enc));
+				_stream_encode_expose_h264(stream, (h264_jpeg ? run->blank->jpeg : run->blank->raw), true);
 
 #				ifdef WITH_V4P
 				_stream_drm_ensure_no_signal(stream);
@@ -782,7 +783,7 @@ static void _stream_encode_expose_h264(us_stream_s *stream, const us_frame_s *fr
 	us_stream_runtime_s *run = stream->run;
 
 	us_fpsi_meta_s meta = {.online = false};
-	if (us_is_jpeg(frame->format)) {
+	if (us_is_jpeg(frame->format) && !us_m2m_encoder_accepts_jpeg(run->h264_enc)) {
 		if (us_unjpeg(frame, run->h264_tmp_src, true) < 0) {
 			goto done;
 		}

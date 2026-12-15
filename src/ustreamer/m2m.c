@@ -150,6 +150,29 @@ int us_m2m_encoder_compress(us_m2m_encoder_s *enc, const us_frame_s *src, us_fra
 	return 0;
 }
 
+bool us_m2m_encoder_accepts_jpeg(us_m2m_encoder_s *enc) {
+	if (enc->jpeg_input < 0) {
+		const int fd = open(enc->path, O_RDWR);
+		if (fd < 0) {
+			return false;
+		}
+		enc->jpeg_input = 0;
+		struct v4l2_fmtdesc desc = {0};
+		desc.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+		for (; us_xioctl(fd, VIDIOC_ENUM_FMT, &desc) == 0; ++desc.index) {
+			if (us_is_jpeg(desc.pixelformat)) {
+				enc->jpeg_input = 1;
+				break;
+			}
+		}
+		close(fd);
+		if (enc->jpeg_input > 0) {
+			_LOG_INFO("Encoder accepts JPEG, it will get JPEG frames without decoding");
+		}
+	}
+	return (enc->jpeg_input > 0);
+}
+
 static us_m2m_encoder_s *_m2m_encoder_init(
 	const char *name,
 	const char *path,
@@ -181,6 +204,7 @@ static us_m2m_encoder_s *_m2m_encoder_init(
 	enc->quality = quality;
 	enc->allow_dma = allow_dma;
 	enc->boost = boost;
+	enc->jpeg_input = -1;
 	enc->run = run;
 	return enc;
 }

@@ -59,6 +59,7 @@ typedef struct {
 	uint	quality;
 	bool	allow_dma;
 	bool	boost;
+	int		jpeg_input;
 
 	us_m2m_encoder_runtime_s *run;
 } us_m2m_encoder_s;
@@ -70,3 +71,4 @@ us_m2m_encoder_s *us_m2m_jpeg_encoder_init(const char *name, const char *path, u
 void us_m2m_encoder_destroy(us_m2m_encoder_s *enc);
 
 int us_m2m_encoder_compress(us_m2m_encoder_s *enc, const us_frame_s *src, us_frame_s *dest, bool force_key);
+bool us_m2m_encoder_accepts_jpeg(us_m2m_encoder_s *enc);
