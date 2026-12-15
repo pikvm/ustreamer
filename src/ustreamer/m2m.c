@@ -536,6 +536,11 @@ static int _m2m_encoder_compress_raw(
 	in_plane.bytesused = src->used;
 	in_plane.length = src->used;
 	if (!run->p_dma) {
+		if (src->used > run->in_bufs[in_buf.index].allocated) {
+			_LOG_ERROR("The frame is too big for the INPUT buffer: %zu > %zu",
+				src->used, run->in_bufs[in_buf.index].allocated);
+			goto error;
+		}
 		memcpy(run->in_bufs[in_buf.index].data, src->data, src->used);
 	}
 
