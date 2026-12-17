@@ -146,9 +146,9 @@ void us_encoder_open(us_encoder_s *enc, us_capture_s *cap) {
 			char name[32];
 			US_SNPRINTF(name, 31, "JPEG-%u", run->n_m2ms);
 			if (type == US_ENCODER_TYPE_M2M_VIDEO) {
-				run->m2ms[run->n_m2ms] = us_m2m_mjpeg_encoder_init(name, enc->m2m_path, quality);
+				run->m2ms[run->n_m2ms] = us_m2m_mjpeg_encoder_init(name, enc->m2m_path, quality, cap->format_limited_range);
 			} else {
-				run->m2ms[run->n_m2ms] = us_m2m_jpeg_encoder_init(name, enc->m2m_path, quality);
+				run->m2ms[run->n_m2ms] = us_m2m_jpeg_encoder_init(name, enc->m2m_path, quality, cap->format_limited_range);
 			}
 		}
 	}
@@ -162,6 +162,7 @@ void us_encoder_open(us_encoder_s *enc, us_capture_s *cap) {
 	US_MUTEX_LOCK(run->mutex);
 	run->type = type;
 	run->quality = quality;
+	run->limited_range = cap->format_limited_range;
 	US_MUTEX_UNLOCK(run->mutex);
 
 	enc->run->pool = us_workers_pool_init(
@@ -210,7 +211,7 @@ static bool _worker_run_job(us_worker_s *wr) {
 
 	if (run->type == US_ENCODER_TYPE_CPU) {
 		US_LOG_VERBOSE("Compressing JPEG using CPU: worker=%s, buffer=%u", wr->name, i);
-		us_cpu_encoder_compress(src, dest, run->quality);
+		us_cpu_encoder_compress(src, dest, run->quality, run->limited_range);
 
 	} else if (run->type == US_ENCODER_TYPE_HW) {
 		US_LOG_VERBOSE("Compressing JPEG using HW (just copying): worker=%s, buffer=%u", wr->name, i);

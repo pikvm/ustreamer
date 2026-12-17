@@ -49,8 +49,9 @@ typedef struct {
 
 static void _jpeg_set_dest_frame(j_compress_ptr jpeg, us_frame_s *frame);
 
-static void _jpeg_write_scanlines_yuv(struct jpeg_compress_struct *jpeg, const us_frame_s *frame);
-static void _jpeg_write_scanlines_yuv_planar(struct jpeg_compress_struct *jpeg, const us_frame_s *frame);
+static void _jpeg_init_range_luts(u8 *lut_y, u8 *lut_c);
+static void _jpeg_write_scanlines_yuv(struct jpeg_compress_struct *jpeg, const us_frame_s *frame, bool limited_range);
+static void _jpeg_write_scanlines_yuv_planar(struct jpeg_compress_struct *jpeg, const us_frame_s *frame, bool limited_range);
 static void _jpeg_write_scanlines_grey(struct jpeg_compress_struct *jpeg, const us_frame_s *frame);
 static void _jpeg_write_scanlines_rgb565(struct jpeg_compress_struct *jpeg, const us_frame_s *frame);
 static void _jpeg_write_scanlines_rgb24(struct jpeg_compress_struct *jpeg, const us_frame_s *frame);
@@ -64,7 +65,7 @@ static boolean _jpeg_empty_output_buffer(j_compress_ptr jpeg);
 static void _jpeg_term_destination(j_compress_ptr jpeg);
 
 
-void us_cpu_encoder_compress(const us_frame_s *src, us_frame_s *dest, uint quality) {
+void us_cpu_encoder_compress(const us_frame_s *src, us_frame_s *dest, uint quality, bool limited_range) {
 	// This function based on compress_image_to_jpeg() from mjpg-streamer
 
 	us_frame_encoding_begin(src, dest, V4L2_PIX_FMT_JPEG);
@@ -112,12 +113,12 @@ void us_cpu_encoder_compress(const us_frame_s *src, us_frame_s *dest, uint quali
 		case V4L2_PIX_FMT_YUYV:
 		case V4L2_PIX_FMT_YVYU:
 		case V4L2_PIX_FMT_UYVY:
-			_jpeg_write_scanlines_yuv(&jpeg, src);
+			_jpeg_write_scanlines_yuv(&jpeg, src, limited_range);
 			break;
 
 		case V4L2_PIX_FMT_YUV420:
 		case V4L2_PIX_FMT_YVU420:
-			_jpeg_write_scanlines_yuv_planar(&jpeg, src);
+			_jpeg_write_scanlines_yuv_planar(&jpeg, src, limited_range);
 			break;
 		
 		case V4L2_PIX_FMT_GREY:
@@ -165,9 +166,22 @@ static void _jpeg_set_dest_frame(j_compress_ptr jpeg, us_frame_s *frame) {
 	frame->used = 0;
 }
 
-static void _jpeg_write_scanlines_yuv(struct jpeg_compress_struct *jpeg, const us_frame_s *frame) {
+static void _jpeg_init_range_luts(u8 *lut_y, u8 *lut_c) {
+	for (uint i = 0; i < 256; ++i) {
+		lut_y[i] = us_yuv_full_range_y(i);
+		lut_c[i] = us_yuv_full_range_c(i);
+	}
+}
+
+static void _jpeg_write_scanlines_yuv(struct jpeg_compress_struct *jpeg, const us_frame_s *frame, bool limited_range) {
 	u8 *line_buf;
 	US_CALLOC(line_buf, frame->width * 3);
+
+	u8 lut_y[256];
+	u8 lut_c[256];
+	if (limited_range) {
+		_jpeg_init_range_luts(lut_y, lut_c);
+	}
 
 	const uint padding = us_frame_get_padding(frame);
 	const u8 *data = frame->data;
@@ -195,6 +209,12 @@ static void _jpeg_write_scanlines_yuv(struct jpeg_compress_struct *jpeg, const u
 				US_RAISE("Unsupported pixel format");
 			}
 
+			if (limited_range) {
+				y = lut_y[y];
+				u = lut_c[u];
+				v = lut_c[v];
+			}
+
 			ptr[0] = y;
 			ptr[1] = u;
 			ptr[2] = v;
@@ -211,9 +231,15 @@ static void _jpeg_write_scanlines_yuv(struct jpeg_compress_struct *jpeg, const u
 	free(line_buf);
 }
 
-static void _jpeg_write_scanlines_yuv_planar(struct jpeg_compress_struct *jpeg, const us_frame_s *frame) {
+static void _jpeg_write_scanlines_yuv_planar(struct jpeg_compress_struct *jpeg, const us_frame_s *frame, bool limited_range) {
 	u8 *line_buf;
 	US_CALLOC(line_buf, frame->width * 3);
+
+	u8 lut_y[256];
+	u8 lut_c[256];
+	if (limited_range) {
+		_jpeg_init_range_luts(lut_y, lut_c);
+	}
 
 	const uint padding = us_frame_get_padding(frame);
 	const uint luma_array_size = (frame->width + padding) * frame->height;
@@ -248,6 +274,12 @@ static void _jpeg_write_scanlines_yuv_planar(struct jpeg_compress_struct *jpeg, 
 					break;
 				default:
 					US_RAISE("Unsupported pixel format");
+			}
+
+			if (limited_range) {
+				y = lut_y[y];
+				u = lut_c[u];
+				v = lut_c[v];
 			}
 
 			ptr[0] = y;
