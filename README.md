@@ -207,6 +207,11 @@ v4l2 utilities provide the tools to manage USB webcam setting and information. S
 [Here](https://www.kurokesu.com/main/2016/01/16/manual-usb-camera-settings-in-linux/) you can find more examples. Documentation is available in [`man v4l2-ctl`](https://www.mankier.com/1/v4l2-ctl).
 
 -----
+# Troubleshooting
+
+If you faced the [M2M encoder hanging](https://github.com/raspberrypi/linux/issues/7675) on Raspberry Pi 4 of old revisions (1.2), probably the reason is an internal power circuit. The option `over_voltage=6` added to `/boot/config.txt` should solve your problem.
+
+-----
 # See also
 * [Running uStreamer via systemd service](https://github.com/pikvm/ustreamer/issues/16).
 
