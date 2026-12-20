@@ -97,6 +97,20 @@ static inline void us_frame_encoding_end(us_frame_s *dest) {
 	dest->encode_end_ts = us_get_now_monotonic();
 }
 
+// Limited (16-235/240) to full (0-255) YUV range for JPEG, which can't signal the range:
+//   - https://github.com/pikvm/ustreamer/issues/157
+static inline u8 us_yuv_full_range_y(u8 y) {
+	// round((y - 16) * 255 / 219)
+	const uint x = (y < 16 ? 16 : (y > 235 ? 235 : y)) - 16;
+	return (x * 76307 + 32768) >> 16;
+}
+
+static inline u8 us_yuv_full_range_c(u8 c) {
+	// round((c - 128) * 255 / 224) + 128
+	const uint x = (c < 16 ? 16 : (c > 240 ? 240 : c)) - 16;
+	return (x * 74606 + 65280) >> 16;
+}
+
 
 us_frame_s *us_frame_init(void);
 void us_frame_destroy(us_frame_s *frame);
