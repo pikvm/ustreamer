@@ -161,7 +161,16 @@ static void *_video_sink_thread(void *arg) {
 			continue;
 		}
 
-		us_memsink_s *sink = us_memsink_init_opened("vcap", _g_config->video_sink_name, false, 0, false, 0, 1);
+		bool sleep_after_close = true;
+
+		us_memsink_s *sink = us_memsink_init_opened(
+			"vcap",
+			_g_config->video_sink_name,
+			false, // Client
+			0, // Not applicable
+			false, // Not applicable
+			0, // Not applicable
+			1); // Timeout
 		if (sink == NULL) {
 			goto close_memsink;
 		}
@@ -190,11 +199,16 @@ static void *_video_sink_thread(void *arg) {
 				goto close_memsink;
 			}
 		}
+		sleep_after_close = false;
 
 	close_memsink:
-		US_DELETE(sink, us_memsink_destroy);
-		US_LOG_INFO("Memsink closed");
-		sleep(1); // error_delay
+		if (sink != NULL) {
+			US_DELETE(sink, us_memsink_destroy);
+			US_LOG_INFO("Memsink closed");
+		}
+		if (sleep_after_close) {
+			sleep(1); // error_delay
+		}
 	}
 
 	us_frame_destroy(tmp);
@@ -216,6 +230,8 @@ static void *_acap_thread(void *arg) {
 			usleep(_g_watchers_polling);
 			continue;
 		}
+
+		bool sleep_after_close = true;
 
 		int chip_fd = -1;
 		us_acap_s *acap = NULL;
@@ -252,8 +268,12 @@ static void *_acap_thread(void *arg) {
 		once = 0;
 
 		while (!_STOP && _HAS_WATCHERS && _HAS_LISTENERS) {
-			if (chip_fd >= 0 && us_chip_tc358743_get_audio_hz(chip_fd) != (int)acap->pcm_hz) {
-				goto close_acap;
+			if (chip_fd >= 0) {
+				const int new_hz = us_chip_tc358743_get_audio_hz(chip_fd);
+				if ((int)acap->pcm_hz != new_hz) {
+					sleep_after_close = (new_hz <= 0); // Error; otherwise no sleep, just change a freq
+					goto close_acap;
+				}
 			}
 			uz size = US_RTP_TOTAL_SIZE - US_RTP_HEADER_SIZE;
 			u8 data[size];
@@ -267,11 +287,14 @@ static void *_acap_thread(void *arg) {
 				goto close_acap;
 			}
 		}
+		sleep_after_close = false;
 
 	close_acap:
 		US_DELETE(acap, us_acap_destroy);
 		US_CLOSE_FD(chip_fd);
-		sleep(1); // error_delay
+		if (sleep_after_close) {
+			sleep(1); // error_delay
+		}
 	}
 	return NULL;
 }
