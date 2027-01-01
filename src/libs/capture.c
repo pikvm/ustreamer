@@ -601,7 +601,9 @@ bool _capture_is_buffer_valid(const us_capture_s *cap, const struct v4l2_buffer 
 	// large amounts of these frames when using MJPEG streams. Checks that the
 	// buffer ends with either the JPEG end of image marker (0xFFD9), the last
 	// marker byte plus a padding byte (0xD900), or just padding bytes (0x0000)
-	// A more sophisticated method would scan for the end of image marker, but
+	// Other webcams such as the Logitech C920 send complete frames with some
+	// garbage after the marker, so allow up to 64 extra bytes there.
+	// A more sophisticated method would scan the whole frame for the marker, but
 	// that takes precious CPU cycles and this should be good enough for most
 	// cases.
 	if (us_is_jpeg(cap->run->format)) {
@@ -621,7 +623,10 @@ bool _capture_is_buffer_valid(const us_capture_s *cap, const struct v4l2_buffer 
 
 		const u8 *const end_ptr = data + buf->bytesused - 2;
 		const u16 end_marker = (((u16)(end_ptr[0]) << 8) | end_ptr[1]);
-		if (end_marker != 0xFFD9 && end_marker != 0xD900 && end_marker != 0x0000) {
+		if (
+			end_marker != 0xFFD9 && end_marker != 0xD900 && end_marker != 0x0000
+			&& memmem(end_ptr - 64, 64 + 2, "\xFF\xD9", 2) == NULL
+		) {
 			if (!cap->allow_truncated_frames) {
 				_LOG_DEBUG("Discarding truncated JPEG frame: end_marker=0x%04x, bytesused=%u",
 					end_marker, buf->bytesused);
